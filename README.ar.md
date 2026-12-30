@@ -2,6 +2,10 @@
 
 # InsightLab — تحليلات الأعمال
 
+
+![مخطط آلية عمل InsightLab](docs/portfolio-cover.svg)
+
+
 **الحلول الرقمية 9 | هندسة تطبيقات الويب**
 
 [النسخة الإنجليزية](README.md) · [تحميل الشفرة المصدرية](https://github.com/shakaleita/InsightLab-Business-Analytics/archive/refs/heads/main.zip) · [نتائج الاختبارات](https://github.com/shakaleita/InsightLab-Business-Analytics/actions)

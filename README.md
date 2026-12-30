@@ -1,5 +1,11 @@
 # InsightLab — Digital Solution9 Engineering Portfolio
 
+<!-- DS9-discovery -->
+**Business analytics dashboard and sales reporting — full-stack source code and local demo.**
+
+React and FastAPI; CSV-based reporting, filters and business data analysis. Explore the documented setup and scope before adapting it; local portfolio MVP, not a hosted production service.
+<!-- /DS9-discovery -->
+
 <!-- DS9-visitor-intro -->
 **From raw sales records to interpretable business trends.**
 

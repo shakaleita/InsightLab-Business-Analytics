@@ -1,5 +1,7 @@
 # InsightLab — Digital Solution9 Engineering Portfolio
 
+[العربية](README.ar.md) · English edition
+
 <!-- DS9-discovery -->
 **Business analytics dashboard and sales reporting — full-stack source code and local demo.**
 

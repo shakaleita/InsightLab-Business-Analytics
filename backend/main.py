@@ -62,19 +62,54 @@ def create_item(d:Record):
     with db() as c:
         cur=c.execute('INSERT INTO records(date,region,product,revenue,units) VALUES(?,?,?,?,?)',(d.date,d.region,d.product,d.revenue,d.units))
         return dict(c.execute('SELECT * FROM records WHERE id=?',(cur.lastrowid,)).fetchone())
-@app.post('/api/import')
-async def import_csv(file:UploadFile=File(...)):
+
+import hashlib
+setup("""CREATE TABLE IF NOT EXISTS import_receipts(
+ digest TEXT PRIMARY KEY, imported INTEGER NOT NULL,
+ created_at TEXT DEFAULT CURRENT_TIMESTAMP);""")
+CSV_FIELDS={'date','region','product','revenue','units'}
+
+async def parse_import(file:UploadFile):
     content=await file.read(2_000_001)
     if len(content)>2_000_000:raise HTTPException(413,'File too large (2MB limit)')
     try:
-        parsed=list(csv.DictReader(io.StringIO(content.decode('utf-8-sig'))))
-        if len(parsed)>5000:raise ValueError('Maximum 5000 rows')
-        # Validate every row before starting any database insert.
-        parsed=[Record(**r) for r in parsed]
-        parsed=[(r.date,r.region,r.product,r.revenue,r.units) for r in parsed]
-    except (ValueError,UnicodeDecodeError,KeyError,TypeError) as e:raise HTTPException(422,f'Invalid CSV: {e}')
-    with db() as c:c.executemany('INSERT INTO records(date,region,product,revenue,units) VALUES(?,?,?,?,?)',parsed)
-    return {'imported':len(parsed)}
+        reader=csv.DictReader(io.StringIO(content.decode('utf-8-sig'),newline=''),strict=True)
+        if not reader.fieldnames or len(reader.fieldnames)!=len(CSV_FIELDS) or set(reader.fieldnames)!=CSV_FIELDS:
+            raise ValueError('CSV must contain five unique expected headers')
+        parsed=[]
+        for row in reader:
+            if len(parsed)>=5000 or None in row or any(v is None for v in row.values()):
+                raise ValueError('Record limit or inconsistent field count')
+            record=Record(**row)
+            if not record.region.strip() or not record.product.strip():
+                raise ValueError('Blank region or product')
+            parsed.append((record.date,record.region,record.product,record.revenue,record.units))
+        if not parsed:raise ValueError('No data records')
+    except (ValueError,UnicodeError,KeyError,TypeError,csv.Error):
+        raise HTTPException(422,'Invalid CSV: check header, quoting, row count, dates, and values')
+    return hashlib.sha256(content).hexdigest(),parsed
+
+@app.post('/api/import/preview')
+async def preview_import(file:UploadFile=File(...)):
+    digest,parsed=await parse_import(file)
+    with db() as con:
+        previous=con.execute('SELECT imported FROM import_receipts WHERE digest=?',(digest,)).fetchone()
+    return {'sha256':digest,'records':len(parsed),'repeated_records':len(parsed)-len(set(parsed)),
+            'previously_imported':previous is not None,'preview_only':True}
+
+@app.post('/api/import')
+async def import_csv(file:UploadFile=File(...),expected_sha256:str|None=None):
+    digest,parsed=await parse_import(file)
+    if expected_sha256 is not None and expected_sha256!=digest:
+        raise HTTPException(409,'File differs from the reviewed preview')
+    with db() as con:
+        con.execute('BEGIN IMMEDIATE')
+        previous=con.execute('SELECT imported FROM import_receipts WHERE digest=?',(digest,)).fetchone()
+        if previous:return {'imported':0,'previously_imported':previous['imported'],'replayed':True,'sha256':digest}
+        con.executemany('INSERT INTO records(date,region,product,revenue,units) VALUES(?,?,?,?,?)',parsed)
+        con.execute('INSERT INTO import_receipts(digest,imported) VALUES(?,?)',(digest,len(parsed)))
+        return {'imported':len(parsed),'replayed':False,'sha256':digest}
+
 @app.get('/api/summary')
 def summary():
     with db() as c:return rows(c.execute('SELECT region AS label,ROUND(SUM(revenue),2) AS value FROM records GROUP BY region ORDER BY value DESC'))

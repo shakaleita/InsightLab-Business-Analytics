@@ -70,3 +70,22 @@ def test_import_rejects_nonfinite_numbers_and_invalid_dates_atomically():
     assert upload('date,region,product,revenue,units\n2030-02-30,West,Bad,1,1\n').status_code==422
     assert client.post('/api/items',json={'date':'2030-02-30','region':'West','product':'Bad','revenue':1,'units':1}).status_code==422
     assert upload('date,region,product,revenue,units\n2030-02-28,West,Valid,10.5,2\n').json()['imported']==1
+
+
+def test_import_preview_receipt_and_duplicate_protection():
+    content='date,region,product,revenue,units\n2031-01-01,QA-Preview,Sample,7,2\n2031-01-01,QA-Preview,Sample,7,2\n'
+    def upload(endpoint,body=content,params=None):
+        return client.post(endpoint,params=params,files={'file':('sample.csv',body,'text/csv')})
+    before=len(client.get('/api/items').json())
+    preview=upload('/api/import/preview')
+    assert preview.status_code==200 and preview.json()['repeated_records']==1
+    assert preview.json()['preview_only'] and len(client.get('/api/items').json())==before
+    digest=preview.json()['sha256']
+    assert upload('/api/import',content.replace(',7,2',',8,2'),{'expected_sha256':digest}).status_code==409
+    assert len(client.get('/api/items').json())==before
+    assert upload('/api/import',params={'expected_sha256':digest}).json()['imported']==2
+    assert upload('/api/import',params={'expected_sha256':digest}).json()['replayed']
+    assert upload('/api/import/preview').json()['previously_imported']
+    assert len(client.get('/api/items').json())==before+2
+    assert upload('/api/import','date,region,product,revenue,units,units\n2030-01-01,X,Y,1,2,3\n').status_code==422
+    assert upload('/api/import','date,region,product,revenue,units\n2030-01-01,X,Y,1,2,3\n').status_code==422
